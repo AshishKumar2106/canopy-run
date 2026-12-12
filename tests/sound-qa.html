@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Canopy Run Audio QA</title><h1>Audio render check</h1><pre id="result">Running…</pre>
+<script type="module">
+import {createMixer} from '../dist/sound.mjs';
+const rate=32000;
+async function render(section,event,mode='menu',muted=false,pan=0){
+ const audio=new OfflineAudioContext(2,rate*2,rate),m=createMixer(audio);
+ m.scene(mode,{section,muted});
+ if(event==='air')m.habitat(.025,section,0);else if(event==='music')m.drum(.022,0,.7);else if(event)m.event(event,{section,pan});
+ const out=await audio.startRendering();
+ let p=0,a=0,b=0,tail=0,absDiff=0;
+ const l=out.getChannelData(0),r=out.getChannelData(1);
+ for(let i=0;i<l.length;i++){
+  p=Math.max(p,Math.abs(l[i]),Math.abs(r[i]));a+=l[i]*l[i];b+=r[i]*r[i];absDiff+=Math.abs(l[i]-r[i]);
+  if(i>rate*.32)tail+=l[i]*l[i]+r[i]*r[i];
+ }
+ return {peak:+p.toFixed(5),rms:+Math.sqrt((a+b)/(l.length*2)).toFixed(5),tail:+Math.sqrt(tail/(l.length*2)).toFixed(5),spread:+(absDiff/l.length).toFixed(6),energyLeft:a,energyRight:b};
+}
+const defs=[
+ ['stoneFoot','jungle','foot','menu',false,.66],['woodFoot','bridge','foot'],['caveFoot','cave','foot'],
+ ['guardian','jungle','chase'],['slide','jungle','slide'],['coins','jungle','bonus'],
+ ['cracks','bridge','bridge-fall'],['caveDrips','cave','air'],['jungleBirds','jungle','air'],
+ ['drums','jungle','music'],['jungleBed','jungle',null,'running'],
+ ['muted','jungle','caught','running',true],['paused','cave','land','paused']
+];
+const results={};
+try{
+ for(const [key,...options] of defs)results[key]=await render(...options);
+ const test=(name,ok)=>{if(!ok)throw Error(name);};
+ for(const [name,stats] of Object.entries(results)){
+  test(name+' clip',stats.peak<.94);
+  if(name==='muted'||name==='paused')test(name+' is silent',stats.peak===0);
+  else test(name+' is audible',stats.rms>.0016&&stats.peak>.011);
+ }
+ test('stereo panning',results.stoneFoot.energyRight>results.stoneFoot.energyLeft*1.4);
+ test('bridge decay',results.cracks.tail>.007);
+ test('cave reverb',results.caveFoot.tail>results.stoneFoot.tail);
+ document.querySelector('#result').textContent='PASS: '+defs.length+' offline mixes\n'+JSON.stringify(results);
+}catch(e){document.querySelector('#result').textContent='FAIL: '+e.message+'\n'+JSON.stringify(results);}
+</script>

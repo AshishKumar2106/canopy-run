@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newRun,step,takeAction,jumpHeight} from '../dist/engine.mjs';
+const empty=()=>Object.assign(newRun(73),{items:[],next:1e6});
+const frames=(s,seconds)=>{const ev=[];for(let i=0;i<Math.round(seconds*100);i++)ev.push(...step(s,.01));return ev;};
+test('collects coins, scores distance, and does not count them twice',()=>{const s=empty();s.items=[{lane:0,z:5,type:'coin'}];assert.deepEqual(frames(s,.32),['coin']);const score=s.score;frames(s,.32);assert.equal(s.coins,1);assert.ok(s.score>score);assert.equal(s.score,Math.floor(s.meters)+25);});
+test('lanes bounded; changing lane avoids the hazard',()=>{const s=empty();s.items=[{lane:0,z:7,type:'log'}];takeAction(s,'right');takeAction(s,'right');assert.equal(s.lane,1);frames(s,1);assert.equal(s.ended,false);});
+test('falling into the bridge gap ends the run and freezes score',()=>{const s=empty();s.items=[{lane:0,z:10,type:'broken'}];assert.deepEqual(frames(s,1),['crash']);assert.equal(s.ended,true);const score=s.score;assert.deepEqual(step(s,.04),[]);assert.equal(s.score,score);});
+test('jump clears a log and broken floor',()=>{for(const type of ['log','broken']){const s=empty();s.items=[{lane:0,z:13,type}];takeAction(s,'jump');assert.ok(frames(s,.45).includes('clear'));assert.ok(jumpHeight(s)>.7);assert.equal(s.ended,false);}});
+test('slide clears a low gate; jumping at a gate does not',()=>{const s=empty();s.items=[{lane:0,z:10,type:'arch'}];takeAction(s,'slide');assert.deepEqual(frames(s,.35),['clear']);const x=empty();x.items=[{lane:0,z:10,type:'arch'}];takeAction(x,'jump');assert.deepEqual(frames(x,.35),['stumble']);});
+test('generated rows always leave at least one safe lane',()=>{const s=newRun(222);s.items=[];s.next=100;s.row=10;step(s,.01);const rows=new Map();for(const x of s.items.filter(x=>x.type!=='coin')){const list=rows.get(x.z)??[];list.push(x.lane);rows.set(x.z,list);}assert.ok(rows.size);for(const a of rows.values()){assert.ok(a.length<=2);assert.equal(a.length,new Set(a).size);}});
+test('pace starts faster, ramps immediately, then caps',()=>{const s=empty();assert.equal(s.speed,38);s.time=4;step(s,.01);assert.ok(s.speed>45);s.time=300;step(s,.01);assert.equal(s.speed,88);assert.deepEqual([newRun(1).score,newRun(1).coins,newRun(1).meters],[0,0,0]);});
